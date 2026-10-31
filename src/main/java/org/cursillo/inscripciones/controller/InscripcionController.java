@@ -9,6 +9,7 @@ import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
@@ -28,6 +29,7 @@ public class InscripcionController {
      * @return La inscripcion creada.
      */
     @PostMapping
+    @PreAuthorize("hasAnyRole('SECRETARIA', 'ALUMNO')")
     public ResponseEntity<InscripcionDTO> create(@RequestBody @Valid InscripcionDTO dto) {
         log.info("POST /inscripciones - creando inscripcion");
         InscripcionDTO creada = service.crearInscripcion(dto);
@@ -43,6 +45,7 @@ public class InscripcionController {
      * @return Retorna 200 Created con la inscripcion actualizada.
      */
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('SECRETARIA', 'ALUMNO')")
     public ResponseEntity<InscripcionDTO> update(@PathVariable("id") Integer idInscripcion, @RequestBody @Valid InscripcionDTO dto) {
         log.info("PUT /inscripciones/" + idInscripcion + " - actualizando inscripcion");
         InscripcionDTO actualizado = service.actualizarInscripcion(idInscripcion, dto);
@@ -56,6 +59,7 @@ public class InscripcionController {
      * @return Retorna 200 OK con la inscripcion solicitada.
      */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('SECRETARIA', 'ALUMNO', 'PROFESOR')")
     public ResponseEntity<InscripcionDTO> getById(@PathVariable("id") Integer idInscripcion) {
         log.info("GET /inscripciones/" + idInscripcion + " - obteniendo inscripcion");
         InscripcionDTO inscripcion = service.obtenerPorId(idInscripcion);
@@ -71,6 +75,7 @@ public class InscripcionController {
      * @return Retorna 200 OK con una pagina de inscripciones.
      */
     @GetMapping
+    @PreAuthorize("hasAnyRole('SECRETARIA', 'ALUMNO', 'PROFESOR')")
     public ResponseEntity<Page<InscripcionDTO>> getAll(@RequestParam(required = false) String nombreAlumno, @ParameterObject Pageable pageable) {
         log.info("GET /inscripciones - listando inscripciones (pagina: {}, tamaño: {})", pageable.getPageNumber(), pageable.getPageSize());
         Page<InscripcionDTO> page = service.listarInscripciones(nombreAlumno, pageable);
@@ -85,6 +90,7 @@ public class InscripcionController {
      * @return Retorna 204 No Content si la inscripcion fue eliminada exitosamente.
      */
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('SECRETARIA', 'ALUMNO')")
     public ResponseEntity<Void> delete(@PathVariable("id") Integer idInscripcion) {
         log.info("DELETE /inscripciones/" + idInscripcion + " - eliminando inscripcion");
         service.eliminarInscripcion(idInscripcion);
