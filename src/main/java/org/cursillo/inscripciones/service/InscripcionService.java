@@ -5,6 +5,11 @@ import org.cursillo.commons.entities.Enums.TipoInscripcion;
 import org.cursillo.commons.entities.Usuarios.Alumno;
 import org.cursillo.commons.entities.descuentos.Descuento;
 import org.cursillo.inscripciones.exception.NotFoundException;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.CachePut;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,7 +48,11 @@ public class InscripcionService {
     private final ConceptoRepository conceptoRepo;
     private final DescuentoRepository descuentoRepo;
 
+    private final CacheManager cacheManager;
+    private static final String DOMINIO = "inscripciones";
+
     @Transactional
+    @CachePut(cacheNames = "inscripciones", key = "'id:'+ #result.idInscripcion")
     public InscripcionDTO crearInscripcion(InscripcionDTO dto) {
         log.debug("Iniciando creacion de inscripcion para el alumno con ID: {}", dto.getIdAlumno());
 
@@ -124,6 +133,7 @@ public class InscripcionService {
      * @return La inscripción actualizada.
      */
     @Transactional
+    @CachePut(cacheNames = "inscripciones", key = "'id:'+ #id")
     public InscripcionDTO actualizarInscripcion(Integer id, InscripcionDTO dto) {
         log.debug("Iniciando actualizacion de inscripcion con ID: {}", id);
 
@@ -206,6 +216,7 @@ public class InscripcionService {
      * @return La inscripción encontrada.
      */
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = "inscripciones", key = "'id:' + #id")
     public InscripcionDTO obtenerPorId(Integer id) {
         log.debug("Buscando inscripcion por ID: {}", id);
         Inscripcion inscripcion = inscripcionRepo.findByIdInscripcionAndActivoTrue(id)
@@ -221,13 +232,17 @@ public class InscripcionService {
      */
     @Transactional(readOnly = true)
     public Page<InscripcionDTO> listarInscripciones(String nombre, Pageable pageable) {
+        Page<InscripcionDTO> pagina;
         if (nombre != null && !nombre.isBlank()) {
             log.debug("Listando inscripciones para alumnos con nombre que contenga: {}", nombre);
-            return inscripcionRepo.findByAlumnoNombreContainingIgnoreCaseAndActivoTrue(nombre, pageable)
+            pagina = inscripcionRepo.findByAlumnoNombreContainingIgnoreCaseAndActivoTrue(nombre, pageable)
                     .map(inscripcionMapper::toDto);
+        } else {
+            log.debug("Listando inscripciones con paginacion");
+            pagina = inscripcionRepo.findAllByActivoTrue(pageable).map(inscripcionMapper::toDto);
         }
-        log.debug("Listando inscripciones con paginacion");
-        return inscripcionRepo.findAllByActivoTrue(pageable).map(inscripcionMapper::toDto);
+        pagina.getContent().forEach(this::cachearElemento);
+        return pagina;
     }
 
     /**
@@ -236,6 +251,7 @@ public class InscripcionService {
      * @param id El ID de la inscripción a eliminar.
      */
     @Transactional
+    @CacheEvict(cacheNames = "inscripciones", key = "'id:'+ #id")
     public void eliminarInscripcion(Integer id) {
         log.debug("Iniciando eliminacion logica de inscripcion con ID: {}", id);
         Inscripcion existente = inscripcionRepo.findByIdInscripcionAndActivoTrue(id)
@@ -278,6 +294,20 @@ public class InscripcionService {
             return Math.max(0, subtotal - montoDescuento);
         }
         return subtotal;
+    }
+
+
+    /**
+     * Cachea un elemento InscripcionDTO en la caché del dominio.
+     *
+     * @param dto El DTO de inscripción a cachear.
+     */
+    private void cachearElemento(InscripcionDTO dto) {
+        Cache cache = cacheManager.getCache(DOMINIO);
+        if (cache == null) {
+            throw new IllegalStateException("No está configurada la caché del dominio " + DOMINIO);
+        }
+        cache.put("id:" + dto.getIdInscripcion(), dto);
     }
 
 }

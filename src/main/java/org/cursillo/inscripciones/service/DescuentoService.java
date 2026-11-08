@@ -8,6 +8,11 @@ import org.cursillo.inscripciones.exception.BadRequestException;
 import org.cursillo.inscripciones.exception.NotFoundException;
 import org.cursillo.inscripciones.mapper.DescuentoMapper;
 import org.cursillo.inscripciones.repository.DescuentoRepository;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.CachePut;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -22,6 +27,9 @@ public class DescuentoService {
     private final DescuentoRepository descuentoRepo;
     private final DescuentoMapper descuentoMapper;
 
+    private final CacheManager cacheManager;
+    private static final String DOMINIO = "descuentos";
+
     /**
      * Crea un nuevo descuento.
      * 
@@ -29,6 +37,7 @@ public class DescuentoService {
      * @return El descuento creado.
      */
     @Transactional
+    @CachePut(cacheNames = "descuentos", key = "'id:' + #result.idDescuento")
     public DescuentoDTO crearDescuento(DescuentoDTO dto) {
         validarDescuento(dto);
         log.debug("Creando descuento...");
@@ -44,6 +53,7 @@ public class DescuentoService {
      * @return El descuento actualizado.
      */
     @Transactional
+    @CachePut(cacheNames = "descuentos", key = "'id:' + #id")
     public DescuentoDTO actualizarDescuento(Integer id, DescuentoDTO dto) {
         log.debug("Actualizando descuento con id: {}", id);
         Descuento descuento = descuentoRepo.findByIdDescuentoAndActivoTrue(id)
@@ -63,6 +73,7 @@ public class DescuentoService {
      * @return El descuento obtenido.
      */
     @Transactional
+    @Cacheable(cacheNames = "descuentos", key = "'id:'+ #id")
     public DescuentoDTO obtenerDescuentoPorId(Integer id) {
         log.debug("Obteniendo descuento con id: {}", id);
         Descuento descuento = descuentoRepo.findByIdDescuentoAndActivoTrue(id)
@@ -76,15 +87,20 @@ public class DescuentoService {
      * @param pageable El objeto Pageable con la informacion de paginacion.
      * @return Un Page de DescuentoDTO con los descuentos activos.
      */
-    @Transactional
+    @Transactional(readOnly = true)
     public Page<DescuentoDTO> listarDescuentos(String nombreDescuento, Pageable pageable) {
-        if (nombreDescuento == null || nombreDescuento.isEmpty()) {
+        Page<DescuentoDTO> pagina;
+
+        if (nombreDescuento == null || nombreDescuento.isBlank()) {
             log.debug("Listando todos los descuentos con paginacion...");
-            return descuentoRepo.findByActivoTrue(pageable)
+            pagina = descuentoRepo.findByActivoTrue(pageable)
                     .map(descuentoMapper::toDto);
         } else {
-            return buscarPorNombre(nombreDescuento, pageable);
+            pagina = buscarPorNombre(nombreDescuento, pageable);
         }
+
+        pagina.getContent().forEach(this::cachearElemento);
+        return pagina;
     }
 
     /**
@@ -93,6 +109,7 @@ public class DescuentoService {
      * @param id El ID del descuento a eliminar.
      */
     @Transactional
+    @CacheEvict(cacheNames = "descuentos", key = "'id:' + #id")
     public void eliminarDescuento(Integer id) {
         log.debug("Eliminando descuento con id: {}", id);
         Descuento descuento = descuentoRepo.findByIdDescuentoAndActivoTrue(id)
@@ -120,5 +137,15 @@ public class DescuentoService {
         if (descuentoRepo.existsByNombreAndActivoTrue(dto.getNombre())) {
             throw new BadRequestException("Ya existe un descuento con ese nombre.");
         }
+    }
+
+    private void cachearElemento(DescuentoDTO dto) {
+        Cache cache = cacheManager.getCache(DOMINIO);
+
+        if (cache == null) {
+            throw new IllegalStateException("No está configurada la caché del dominio " + DOMINIO);
+        }
+
+        cache.put("id:" + dto.getIdDescuento(), dto);
     }
 }
