@@ -15,4 +15,7 @@ public interface InscripcionRepository extends JpaRepository<Inscripcion, Intege
     Page<Inscripcion> findByAlumnoNombreContainingIgnoreCaseAndActivoTrue(String nombre, Pageable pageable);
 
     Page<Inscripcion> findAllByActivoTrue(Pageable pageable);
+
+    // esto busca las inscripciones activas de un alumno (por su idUsuario) con paginacion
+    Page<Inscripcion> findByAlumno_IdUsuarioAndActivoTrue(Integer idAlumno, Pageable pageable);
 }
