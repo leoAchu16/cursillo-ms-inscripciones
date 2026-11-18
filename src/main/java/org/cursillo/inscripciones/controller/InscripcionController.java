@@ -4,6 +4,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.cursillo.commons.dto.InscripcionDTO;
+import org.cursillo.inscripciones.exception.NotFoundException;
+import org.cursillo.inscripciones.security.UsuarioActual;
 import org.cursillo.inscripciones.service.InscripcionService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
@@ -21,6 +23,7 @@ import java.net.URI;
 public class InscripcionController {
 
     private final InscripcionService service;
+    private final UsuarioActual usuarioActual;
 
     /**
      * Crea una inscripcion.
@@ -45,7 +48,7 @@ public class InscripcionController {
      * @return Retorna 200 Created con la inscripcion actualizada.
      */
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SECRETARIA', 'ALUMNO')")
+    @PreAuthorize("hasRole('SECRETARIA')")
     public ResponseEntity<InscripcionDTO> update(@PathVariable("id") Integer idInscripcion, @RequestBody @Valid InscripcionDTO dto) {
         log.info("PUT /inscripciones/" + idInscripcion + " - actualizando inscripcion");
         InscripcionDTO actualizado = service.actualizarInscripcion(idInscripcion, dto);
@@ -63,6 +66,10 @@ public class InscripcionController {
     public ResponseEntity<InscripcionDTO> getById(@PathVariable("id") Integer idInscripcion) {
         log.info("GET /inscripciones/" + idInscripcion + " - obteniendo inscripcion");
         InscripcionDTO inscripcion = service.obtenerPorId(idInscripcion);
+        // El chequeo va acá y no en el service porque obtenerPorId está cacheado (@Cacheable):
+        // la caché es compartida entre usuarios. Se responde 404 para no revelar que existe.
+        if (usuarioActual.esSoloAlumno() && !usuarioActual.esDuenho(inscripcion.getIdAlumno()))
+            throw new NotFoundException("Inscripcion no encontrada.");
         return ResponseEntity.ok(inscripcion);
     }
 
@@ -90,7 +97,7 @@ public class InscripcionController {
      * @return Retorna 204 No Content si la inscripcion fue eliminada exitosamente.
      */
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('SECRETARIA', 'ALUMNO')")
+    @PreAuthorize("hasRole('SECRETARIA')")
     public ResponseEntity<Void> delete(@PathVariable("id") Integer idInscripcion) {
         log.info("DELETE /inscripciones/" + idInscripcion + " - eliminando inscripcion");
         service.eliminarInscripcion(idInscripcion);
