@@ -28,6 +28,8 @@ import org.cursillo.commons.entities.Inscripciones.DetalleMateria;
 import org.cursillo.commons.entities.Inscripciones.DetallesInscripcion;
 import org.cursillo.commons.entities.Inscripciones.Inscripcion;
 import org.cursillo.inscripciones.exception.BusinessException;
+import org.cursillo.inscripciones.exception.ForbiddenException;
+import org.cursillo.inscripciones.security.UsuarioActual;
 import org.cursillo.inscripciones.mapper.InscripcionMapper;
 import org.cursillo.inscripciones.repository.*;
 import org.springframework.stereotype.Service;
@@ -49,6 +51,7 @@ public class InscripcionService {
     private final DescuentoRepository descuentoRepo;
 
     private final CacheManager cacheManager;
+    private final UsuarioActual usuarioActual;
     private static final String DOMINIO = "inscripciones";
 
     @Transactional
@@ -61,6 +64,16 @@ public class InscripcionService {
             throw new BadRequestException("La inscripcion debe tener un alumno.");
         if (dto.getDetallesInscripcion() == null || dto.getDetallesInscripcion().isEmpty())
             throw new BadRequestException("La inscripcion debe tener al menos un detalle.");
+
+        // Un alumno solo puede inscribirse a sí mismo, y no decide precios ni datos de pago:
+        // la secretaria es quien gestiona el pago (facturación).
+        if (usuarioActual.esSoloAlumno()) {
+            if (!usuarioActual.esDuenho(dto.getIdAlumno()))
+                throw new ForbiddenException("Solo podés crear inscripciones a tu nombre.");
+            dto.setIdSecretaria(null);
+            dto.setIdDescuento(null);
+            dto.getDetallesInscripcion().forEach(detalle -> detalle.setCosto(null)); // se usa el costo del concepto
+        }
 
         // Mapeo DTO a Entity
         Inscripcion inscripcion = inscripcionMapper.toEntity(dto);
@@ -233,7 +246,12 @@ public class InscripcionService {
     @Transactional(readOnly = true)
     public Page<InscripcionDTO> listarInscripciones(String nombre, Pageable pageable) {
         Page<InscripcionDTO> pagina;
-        if (nombre != null && !nombre.isBlank()) {
+        if (usuarioActual.esSoloAlumno()) {
+            // Un alumno solo ve sus propias inscripciones (se ignora el filtro por nombre)
+            log.debug("Listando inscripciones del alumno con ID: {}", usuarioActual.id());
+            pagina = inscripcionRepo.findByAlumno_IdUsuarioAndActivoTrue(usuarioActual.id(), pageable)
+                    .map(inscripcionMapper::toDto);
+        } else if (nombre != null && !nombre.isBlank()) {
             log.debug("Listando inscripciones para alumnos con nombre que contenga: {}", nombre);
             pagina = inscripcionRepo.findByAlumnoNombreContainingIgnoreCaseAndActivoTrue(nombre, pageable)
                     .map(inscripcionMapper::toDto);
@@ -256,6 +274,9 @@ public class InscripcionService {
         log.debug("Iniciando eliminacion logica de inscripcion con ID: {}", id);
         Inscripcion existente = inscripcionRepo.findByIdInscripcionAndActivoTrue(id)
                 .orElseThrow(() -> new NotFoundException("Inscripcion no encontrada. Id: " + id));
+        // Una inscripción pagada ya tiene factura asociada: no se puede dar de baja
+        if (existente.getEstadoPago() == EstadoPago.PAGADO)
+            throw new BusinessException("No se puede eliminar una inscripción pagada.");
         existente.setActivo(false);
         inscripcionRepo.save(existente);
     }
