@@ -18,6 +18,7 @@ public interface InscripcionMapper {
     Inscripcion toEntity(InscripcionDTO dto);
 
     @Mapping(target = "idAlumno", source = "alumno.idUsuario")
+    @Mapping(target = "nombreAlumno", source = "alumno.nombre")
     @Mapping(target = "idSecretaria", source = "secretaria.idUsuario")
     @Mapping(target = "idDescuento", source = "descuento.idDescuento")
     @Mapping(target = "detallesInscripcion", source = "detalles")
