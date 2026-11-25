@@ -17,6 +17,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
 
 import org.cursillo.inscripciones.exception.BadRequestException;
@@ -45,7 +47,6 @@ public class InscripcionService {
     private final ExamenRepository examenRepo;
 
     private final AlumnoRepository alumnoRepo;
-    private final SecretariaRepository secretariaRepo;
 
     private final ConceptoRepository conceptoRepo;
     private final DescuentoRepository descuentoRepo;
@@ -70,7 +71,6 @@ public class InscripcionService {
         if (usuarioActual.esSoloAlumno()) {
             if (!usuarioActual.esDuenho(dto.getIdAlumno()))
                 throw new ForbiddenException("Solo podés crear inscripciones a tu nombre.");
-            dto.setIdSecretaria(null);
             dto.setIdDescuento(null);
             dto.getDetallesInscripcion().forEach(detalle -> detalle.setCosto(null)); // se usa el costo del concepto
         }
@@ -82,11 +82,8 @@ public class InscripcionService {
         inscripcion.setAlumno(alumnoRepo.findById(dto.getIdAlumno())
                 .orElseThrow(() -> new NotFoundException("Alumno no encontrado. Id: " + dto.getIdAlumno())));
 
-        // setea secretaria si encuentra una secretaria con ese id, si idSecretaria es
-        // null, lo setea como null
-        inscripcion.setSecretaria(dto.getIdSecretaria() != null ? secretariaRepo.findById(dto.getIdSecretaria())
-                .orElseThrow(() -> new NotFoundException("Secretaria no encontrado. Id: " + dto.getIdSecretaria()))
-                : null);
+        // La secretaria se registra al cobrar (ms-facturas), no al crear: se ignora la del DTO
+        inscripcion.setSecretaria(null);
 
         Integer costoMateria = obtenerCostoConcepto(TipoInscripcion.MATERIA);
         Integer costoExamen = obtenerCostoConcepto(TipoInscripcion.EXAMEN);
@@ -240,24 +237,27 @@ public class InscripcionService {
     /**
      * Lista todas las inscripciones con paginación.
      * 
-     * @param pageable La configuración de paginación.
+     * @param nombre     Filtra por nombre del alumno (opcional).
+     * @param estadoPago Filtra por estado de pago; null para todos.
+     * @param pageable   La configuración de paginación.
      * @return Una página de inscripciones.
      */
     @Transactional(readOnly = true)
-    public Page<InscripcionDTO> listarInscripciones(String nombre, Pageable pageable) {
+    public Page<InscripcionDTO> listarInscripciones(String nombre, EstadoPago estadoPago, Pageable pageable) {
+        Collection<EstadoPago> estados = estadoPago != null ? EnumSet.of(estadoPago) : EnumSet.allOf(EstadoPago.class);
         Page<InscripcionDTO> pagina;
         if (usuarioActual.esSoloAlumno()) {
             // Un alumno solo ve sus propias inscripciones (se ignora el filtro por nombre)
             log.debug("Listando inscripciones del alumno con ID: {}", usuarioActual.id());
-            pagina = inscripcionRepo.findByAlumno_IdUsuarioAndActivoTrue(usuarioActual.id(), pageable)
+            pagina = inscripcionRepo.findByAlumno_IdUsuarioAndEstadoPagoInAndActivoTrue(usuarioActual.id(), estados, pageable)
                     .map(inscripcionMapper::toDto);
         } else if (nombre != null && !nombre.isBlank()) {
             log.debug("Listando inscripciones para alumnos con nombre que contenga: {}", nombre);
-            pagina = inscripcionRepo.findByAlumnoNombreContainingIgnoreCaseAndActivoTrue(nombre, pageable)
+            pagina = inscripcionRepo.findByAlumnoNombreContainingIgnoreCaseAndEstadoPagoInAndActivoTrue(nombre, estados, pageable)
                     .map(inscripcionMapper::toDto);
         } else {
             log.debug("Listando inscripciones con paginacion");
-            pagina = inscripcionRepo.findAllByActivoTrue(pageable).map(inscripcionMapper::toDto);
+            pagina = inscripcionRepo.findByEstadoPagoInAndActivoTrue(estados, pageable).map(inscripcionMapper::toDto);
         }
         pagina.getContent().forEach(this::cachearElemento);
         return pagina;
@@ -294,7 +294,7 @@ public class InscripcionService {
             case MATERIA -> "materia"; // o podria ser matricula, depende de como se llame en la bd
             case EXAMEN -> "examen";
         };
-        Concepto concepto = conceptoRepo.findByNombreIgnoreCase(nombre)
+        Concepto concepto = conceptoRepo.findFirstByNombreIgnoreCaseAndActivoTrueOrderByIdConcepto(nombre)
                 .orElseThrow(() -> new NotFoundException("No se encontró un concepto con el nombre: " + nombre));
         return concepto.getMontoBase();
     }
