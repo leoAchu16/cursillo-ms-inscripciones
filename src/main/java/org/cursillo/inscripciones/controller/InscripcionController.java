@@ -4,6 +4,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.cursillo.commons.dto.InscripcionDTO;
+import org.cursillo.commons.entities.Enums.EstadoPago;
 import org.cursillo.inscripciones.exception.NotFoundException;
 import org.cursillo.inscripciones.security.UsuarioActual;
 import org.cursillo.inscripciones.service.InscripcionService;
@@ -78,14 +79,18 @@ public class InscripcionController {
      * 
      * @param nombreAlumno El nombre del alumno a buscar. Si se proporciona, se
      *                     buscaran las inscripciones del alumno.
+     * @param estadoPago   Filtra por estado de pago (PENDIENTE o PAGADO). Opcional.
      * @param pageable     La informacion de paginacion.
      * @return Retorna 200 OK con una pagina de inscripciones.
      */
     @GetMapping
     @PreAuthorize("hasAnyRole('SECRETARIA', 'ALUMNO', 'PROFESOR')")
-    public ResponseEntity<Page<InscripcionDTO>> getAll(@RequestParam(required = false) String nombreAlumno, @ParameterObject Pageable pageable) {
+    public ResponseEntity<Page<InscripcionDTO>> getAll(
+            @RequestParam(required = false) String nombreAlumno,
+            @RequestParam(required = false) EstadoPago estadoPago,
+            @ParameterObject Pageable pageable) {
         log.info("GET /inscripciones - listando inscripciones (pagina: {}, tamaño: {})", pageable.getPageNumber(), pageable.getPageSize());
-        Page<InscripcionDTO> page = service.listarInscripciones(nombreAlumno, pageable);
+        Page<InscripcionDTO> page = service.listarInscripciones(nombreAlumno, estadoPago, pageable);
 
         return ResponseEntity.ok(page);
     }
