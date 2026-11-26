@@ -5,6 +5,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.cursillo.commons.dto.InscripcionDTO;
 import org.cursillo.commons.entities.Enums.EstadoPago;
+import org.cursillo.inscripciones.dto.AplicarDescuentoDTO;
+import org.cursillo.inscripciones.dto.PreciosDTO;
 import org.cursillo.inscripciones.exception.NotFoundException;
 import org.cursillo.inscripciones.security.UsuarioActual;
 import org.cursillo.inscripciones.service.InscripcionService;
@@ -57,6 +59,33 @@ public class InscripcionController {
     }
 
     /**
+     * Aplica (o quita, con idDescuento null) un descuento a una inscripción pendiente y recalcula su total.
+     *
+     * @param idInscripcion El ID de la inscripcion.
+     * @return Retorna 200 OK con la inscripcion actualizada; 409 si ya está pagada.
+     */
+    @PatchMapping("/{id}/descuento")
+    @PreAuthorize("hasRole('SECRETARIA')")
+    public ResponseEntity<InscripcionDTO> aplicarDescuento(@PathVariable("id") Integer idInscripcion,
+            @RequestBody AplicarDescuentoDTO body) {
+        log.info("PATCH /inscripciones/{}/descuento - descuento {}", idInscripcion, body.idDescuento());
+        return ResponseEntity.ok(service.aplicarDescuento(idInscripcion, body.idDescuento()));
+    }
+
+    /**
+     * Precio de inscribirse a una materia y a un examen.
+     * Lo usa la pantalla de inscripción del alumno, que no puede leer los conceptos.
+     *
+     * @return Retorna 200 OK con { materia, examen }; null si un concepto no está configurado.
+     */
+    @GetMapping("/precios")
+    @PreAuthorize("hasAnyRole('SECRETARIA', 'ALUMNO', 'PROFESOR')")
+    public ResponseEntity<PreciosDTO> precios() {
+        log.info("GET /inscripciones/precios");
+        return ResponseEntity.ok(service.precios());
+    }
+
+    /**
      * Obtiene una inscripcion por ID.
      * 
      * @param idInscripcion El ID de la inscripcion a obtener.
@@ -102,7 +131,8 @@ public class InscripcionController {
      * @return Retorna 204 No Content si la inscripcion fue eliminada exitosamente.
      */
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('SECRETARIA')")
+    // Un alumno puede cancelar las suyas mientras estén pendientes (lo controla el service)
+    @PreAuthorize("hasAnyRole('SECRETARIA', 'ALUMNO')")
     public ResponseEntity<Void> delete(@PathVariable("id") Integer idInscripcion) {
         log.info("DELETE /inscripciones/" + idInscripcion + " - eliminando inscripcion");
         service.eliminarInscripcion(idInscripcion);
