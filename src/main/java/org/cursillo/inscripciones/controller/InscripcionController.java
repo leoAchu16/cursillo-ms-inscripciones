@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.cursillo.commons.dto.InscripcionDTO;
 import org.cursillo.commons.entities.Enums.EstadoPago;
+import org.cursillo.inscripciones.dto.AlumnoInscriptoDTO;
 import org.cursillo.inscripciones.dto.AplicarDescuentoDTO;
 import org.cursillo.inscripciones.dto.PreciosDTO;
 import org.cursillo.inscripciones.exception.NotFoundException;
@@ -18,6 +19,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
+import java.util.List;
 
 @Slf4j
 @RestController
@@ -70,6 +72,20 @@ public class InscripcionController {
             @RequestBody AplicarDescuentoDTO body) {
         log.info("PATCH /inscripciones/{}/descuento - descuento {}", idInscripcion, body.idDescuento());
         return ResponseEntity.ok(service.aplicarDescuento(idInscripcion, body.idDescuento()));
+    }
+
+    /**
+     * Alumnos inscriptos a una materia (sin repetir, sin datos de pago).
+     * El profesor solo puede pedir los de sus materias; secretaría, los de todas.
+     *
+     * @param idMateria El ID de la materia.
+     * @return Retorna 200 OK con la lista; 404 si la materia no existe o no es del profesor.
+     */
+    @GetMapping("/materia/{idMateria}/alumnos")
+    @PreAuthorize("hasAnyRole('SECRETARIA', 'PROFESOR')")
+    public ResponseEntity<List<AlumnoInscriptoDTO>> alumnosDeMateria(@PathVariable Integer idMateria) {
+        log.info("GET /inscripciones/materia/{}/alumnos", idMateria);
+        return ResponseEntity.ok(service.alumnosDeMateria(idMateria));
     }
 
     /**
