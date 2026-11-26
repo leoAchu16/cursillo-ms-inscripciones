@@ -5,6 +5,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import org.cursillo.inscripciones.dto.AlumnoInscriptoDTO;
+
+import java.util.List;
 import java.util.Set;
 
 public interface DetallesInscripcionRepository extends JpaRepository<DetallesInscripcion, Integer> {
@@ -19,4 +22,13 @@ public interface DetallesInscripcionRepository extends JpaRepository<DetallesIns
     @Query("select d.examen.idExamen from DetalleExamen d where d.activo = true and d.inscripcion.activo = true "
             + "and d.inscripcion.alumno.idUsuario = :idAlumno and d.inscripcion.idInscripcion <> :excluir")
     Set<Integer> examenesInscriptos(@Param("idAlumno") Integer idAlumno, @Param("excluir") Integer excluir);
+
+    // Alumnos con alguna inscripción activa a la materia, sin repetir y por nombre
+    @Query("select new org.cursillo.inscripciones.dto.AlumnoInscriptoDTO("
+            + "a.idUsuario, a.nombre, a.email, a.telefono, min(i.fechaInscripcion)) "
+            + "from DetalleMateria d join d.inscripcion i join i.alumno a "
+            + "where d.activo = true and i.activo = true and d.materia.idMateria = :idMateria "
+            + "group by a.idUsuario, a.nombre, a.email, a.telefono "
+            + "order by lower(a.nombre), a.idUsuario")
+    List<AlumnoInscriptoDTO> alumnosDeMateria(@Param("idMateria") Integer idMateria);
 }
