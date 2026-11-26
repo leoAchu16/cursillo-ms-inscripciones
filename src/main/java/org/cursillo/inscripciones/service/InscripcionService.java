@@ -6,6 +6,7 @@ import org.cursillo.commons.entities.Usuarios.Alumno;
 import org.cursillo.commons.entities.descuentos.Descuento;
 import org.cursillo.commons.entities.Examenes.Examen;
 import org.cursillo.commons.entities.Materias.Materia;
+import org.cursillo.inscripciones.dto.AlumnoInscriptoDTO;
 import org.cursillo.inscripciones.dto.PreciosDTO;
 import org.cursillo.inscripciones.exception.NotFoundException;
 import org.springframework.cache.Cache;
@@ -310,6 +311,22 @@ public class InscripcionService {
     }
 
     /**
+     * Alumnos inscriptos a una materia. Un profesor solo puede pedir los de las materias que dicta;
+     * secretaría, los de cualquiera. Con 404 no se revela si la materia ajena existe.
+     */
+    @Transactional(readOnly = true)
+    public List<AlumnoInscriptoDTO> alumnosDeMateria(Integer idMateria) {
+        Materia materia = materiaRepo.findByIdMateriaAndActivoTrue(idMateria)
+                .orElseThrow(() -> new NotFoundException("Materia no encontrada."));
+        if (!usuarioActual.tieneRol("SECRETARIA")) {
+            Integer idProfesor = materia.getProfesor() != null ? materia.getProfesor().getIdUsuario() : null;
+            if (idProfesor == null || !idProfesor.equals(usuarioActual.id()))
+                throw new NotFoundException("Materia no encontrada.");
+        }
+        return detallesRepo.alumnosDeMateria(idMateria);
+    }
+
+    /**
      * Precio de inscribirse a una materia y a un examen, para mostrarlo antes de confirmar.
      */
     @Transactional(readOnly = true)
@@ -368,6 +385,14 @@ public class InscripcionService {
      *
      * @param excluir inscripción que se está editando (no se compara consigo misma); 0 al crear
      */
+    // Un profesor que además es alumno no se inscribe a una materia (ni a sus exámenes) que él mismo dicta
+    private void noLaDicta(Materia materia, Integer idAlumno) {
+        if (materia == null || materia.getProfesor() == null) return;
+        if (materia.getProfesor().getIdUsuario().equals(idAlumno))
+            throw new BadRequestException("No se puede inscribir al profesor en \"" + materia.getNombreMateria()
+                    + "\": es una materia que él mismo dicta.");
+    }
+
     private void validarItems(List<DetallesInscripcion> detalles, Integer idAlumno, Integer excluir) {
         Set<Integer> materias = new HashSet<>();
         Set<Integer> examenes = new HashSet<>();
@@ -381,12 +406,14 @@ public class InscripcionService {
                     throw new BadRequestException("La materia \"" + materia.getNombreMateria() + "\" está repetida.");
                 if (materiasPrevias.contains(materia.getIdMateria()))
                     throw new BadRequestException("Ya hay una inscripción a la materia \"" + materia.getNombreMateria() + "\".");
+                noLaDicta(materia, idAlumno);
             } else if (detalle instanceof DetalleExamen e) {
                 Examen examen = e.getExamen();
                 if (!examenes.add(examen.getIdExamen()))
                     throw new BadRequestException("El examen \"" + examen.getTitulo() + "\" está repetido.");
                 if (examenesPrevios.contains(examen.getIdExamen()))
                     throw new BadRequestException("Ya hay una inscripción al examen \"" + examen.getTitulo() + "\".");
+                noLaDicta(examen.getMateria(), idAlumno);
             }
         }
 
