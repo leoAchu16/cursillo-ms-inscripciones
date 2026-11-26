@@ -21,6 +21,9 @@ public interface InscripcionMapper {
     @Mapping(target = "nombreAlumno", source = "alumno.nombre")
     @Mapping(target = "idSecretaria", source = "secretaria.idUsuario")
     @Mapping(target = "idDescuento", source = "descuento.idDescuento")
+    // Se muestran aunque el descuento se haya eliminado después: es el que se aplicó
+    @Mapping(target = "nombreDescuento", source = "descuento.nombre")
+    @Mapping(target = "porcentajeDescuento", source = "descuento.porcentaje")
     @Mapping(target = "detallesInscripcion", source = "detalles")
     InscripcionDTO toDto(Inscripcion inscripcion);
 
