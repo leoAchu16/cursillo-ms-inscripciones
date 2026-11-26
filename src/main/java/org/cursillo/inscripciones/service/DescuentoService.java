@@ -30,6 +30,10 @@ public class DescuentoService {
     private final CacheManager cacheManager;
     private static final String DOMINIO = "descuentos";
 
+    // Límites de la tabla: nombre varchar(50), descripcion varchar(100)
+    private static final int LARGO_MAXIMO_NOMBRE = 50;
+    private static final int LARGO_MAXIMO_DESCRIPCION = 100;
+
     /**
      * Crea un nuevo descuento.
      * 
@@ -39,7 +43,7 @@ public class DescuentoService {
     @Transactional
     @CachePut(cacheNames = "descuentos", key = "'id:' + #result.idDescuento")
     public DescuentoDTO crearDescuento(DescuentoDTO dto) {
-        validarDescuento(dto);
+        validarDescuento(dto, 0);
         log.debug("Creando descuento...");
         Descuento descuento = descuentoMapper.toEntity(dto);
         return descuentoMapper.toDto(descuentoRepo.save(descuento));
@@ -59,6 +63,8 @@ public class DescuentoService {
         Descuento descuento = descuentoRepo.findByIdDescuentoAndActivoTrue(id)
                 .orElseThrow(() -> new NotFoundException("Descuento no encontrado"));
 
+        // Se valida igual que al crear: sin esto se podía guardar un porcentaje de 300 o un nombre vacío
+        validarDescuento(dto, id);
         descuento.setNombre(dto.getNombre());
         descuento.setPorcentaje(dto.getPorcentaje());
         descuento.setDescripcion(dto.getDescripcion());
@@ -127,14 +133,30 @@ public class DescuentoService {
                 .map(descuentoMapper::toDto);
     }
 
-    private void validarDescuento(DescuentoDTO dto) {
-        if (dto.getNombre() == null || dto.getNombre().isBlank()) {
+    /**
+     * Normaliza el DTO (recorta nombre y descripción; descripción vacía = null) y lo valida.
+     *
+     * @param excluir descuento que se está editando (no choca consigo mismo); 0 al crear
+     */
+    private void validarDescuento(DescuentoDTO dto, Integer excluir) {
+        String nombre = dto.getNombre() == null ? "" : dto.getNombre().trim();
+        String descripcion = dto.getDescripcion() == null ? "" : dto.getDescripcion().trim();
+        dto.setNombre(nombre);
+        dto.setDescripcion(descripcion.isEmpty() ? null : descripcion);
+
+        if (nombre.isEmpty()) {
             throw new BadRequestException("El nombre del descuento es obligatorio.");
         }
-        if (dto.getPorcentaje() == null || dto.getPorcentaje() < 0 || dto.getPorcentaje() > 100) {
-            throw new BadRequestException("El porcentaje debe ser un valor entre 0 y 100.");
+        if (nombre.length() > LARGO_MAXIMO_NOMBRE) {
+            throw new BadRequestException("El nombre no puede tener más de " + LARGO_MAXIMO_NOMBRE + " caracteres.");
         }
-        if (descuentoRepo.existsByNombreAndActivoTrue(dto.getNombre())) {
+        if (descripcion.length() > LARGO_MAXIMO_DESCRIPCION) {
+            throw new BadRequestException("La descripción no puede tener más de " + LARGO_MAXIMO_DESCRIPCION + " caracteres.");
+        }
+        if (dto.getPorcentaje() == null || dto.getPorcentaje() < 1 || dto.getPorcentaje() > 100) {
+            throw new BadRequestException("El porcentaje debe ser un número entre 1 y 100.");
+        }
+        if (descuentoRepo.existeNombre(nombre, excluir)) {
             throw new BadRequestException("Ya existe un descuento con ese nombre.");
         }
     }
